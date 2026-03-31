@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "displayName": "Require environment and project tags on all resources",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "description": "Enforces environment and project tags on all Azure resources within the landing zone.",
+    "parameters": {
+      "tagName1": {
+        "type": "String",
+        "metadata": {
+          "displayName": "First required tag",
+          "description": "Name of the first required tag"
+        },
+        "defaultValue": "environment"
+      },
+      "tagName2": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Second required tag",
+          "description": "Name of the second required tag"
+        },
+        "defaultValue": "project"
+      }
+    },
+    "policyRule": {
+      "if": {
+        "anyOf": [
+          {
+            "field": "[concat('tags[', parameters('tagName1'), ']')]",
+            "exists": "false"
+          },
+          {
+            "field": "[concat('tags[', parameters('tagName2'), ']')]",
+            "exists": "false"
+          }
+        ]
+      },
+      "then": {
+        "effect": "deny"
+      }
+    }
+  }
+}

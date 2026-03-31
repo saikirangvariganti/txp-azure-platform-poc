@@ -1,0 +1,108 @@
+# Azure DevOps Pipeline — Infrastructure CI/CD
+# Terraform plan/apply with approval gates for Landing Zone deployment
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: txp-platform-vars
+  - name: TF_VERSION
+    value: '1.5.7'
+  - name: WORKING_DIR
+    value: 'terraform/environments/$(environment)'
+
+parameters:
+  - name: environment
+    displayName: 'Target Environment'
+    type: string
+    default: 'dev'
+    values:
+      - dev
+      - prod
+
+stages:
+  - stage: Validate
+    displayName: 'Terraform Validate'
+    jobs:
+      - job: validate
+        displayName: 'Format & Validate'
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: $(TF_VERSION)
+
+          - script: |
+              terraform fmt -check -recursive
+            displayName: 'Terraform Format Check'
+            workingDirectory: terraform/
+
+          - script: |
+              terraform init -backend=false
+              terraform validate
+            displayName: 'Terraform Validate'
+            workingDirectory: $(WORKING_DIR)
+
+  - stage: Plan
+    displayName: 'Terraform Plan'
+    dependsOn: Validate
+    jobs:
+      - job: plan
+        displayName: 'Generate Plan'
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: $(TF_VERSION)
+
+          - task: AzureCLI@2
+            displayName: 'Terraform Init & Plan'
+            inputs:
+              azureSubscription: 'txp-service-connection'
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                terraform init
+                terraform plan -out=tfplan -input=false \
+                  -var="tenant_id=$(AZURE_TENANT_ID)"
+              workingDirectory: $(WORKING_DIR)
+
+          - publish: $(WORKING_DIR)/tfplan
+            artifact: tfplan-${{ parameters.environment }}
+
+  - stage: Apply
+    displayName: 'Terraform Apply'
+    dependsOn: Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: apply
+        displayName: 'Apply Infrastructure'
+        environment: ${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: TerraformInstaller@1
+                  inputs:
+                    terraformVersion: $(TF_VERSION)
+
+                - download: current
+                  artifact: tfplan-${{ parameters.environment }}
+
+                - task: AzureCLI@2
+                  displayName: 'Terraform Apply'
+                  inputs:
+                    azureSubscription: 'txp-service-connection'
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      terraform init
+                      terraform apply -auto-approve \
+                        $(Pipeline.Workspace)/tfplan-${{ parameters.environment }}/tfplan
+                    workingDirectory: $(WORKING_DIR)

@@ -1,0 +1,39 @@
+{
+  "roleAssignments": [
+    {
+      "description": "Platform team - full access to landing zone resources",
+      "roleDefinitionName": "Contributor",
+      "principalType": "Group",
+      "principalName": "sg-platform-engineers",
+      "scope": "/subscriptions/{subscription-id}/resourceGroups/rg-spoke-dev"
+    },
+    {
+      "description": "AKS admins - cluster management",
+      "roleDefinitionName": "Azure Kubernetes Service Cluster Admin Role",
+      "principalType": "Group",
+      "principalName": "sg-aks-admins",
+      "scope": "/subscriptions/{subscription-id}/resourceGroups/rg-spoke-dev"
+    },
+    {
+      "description": "ML engineers - workspace access",
+      "roleDefinitionName": "AzureML Compute Operator",
+      "principalType": "Group",
+      "principalName": "sg-ml-engineers",
+      "scope": "/subscriptions/{subscription-id}/resourceGroups/rg-aiml-dev"
+    },
+    {
+      "description": "Readers - view-only for audit and compliance",
+      "roleDefinitionName": "Reader",
+      "principalType": "Group",
+      "principalName": "sg-platform-readers",
+      "scope": "/subscriptions/{subscription-id}"
+    },
+    {
+      "description": "Key Vault secrets access for AKS workload identity",
+      "roleDefinitionName": "Key Vault Secrets User",
+      "principalType": "ServicePrincipal",
+      "principalName": "aks-txp-dev-agentpool",
+      "scope": "/subscriptions/{subscription-id}/resourceGroups/rg-spoke-dev/providers/Microsoft.KeyVault/vaults/kv-txp-dev"
+    }
+  ]
+}

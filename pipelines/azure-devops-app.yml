@@ -1,0 +1,85 @@
+# Azure DevOps Pipeline — Application CI/CD
+# Build, scan, push to ACR, deploy to AKS via Helm
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - kubernetes/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: txp-platform-vars
+  - name: ACR_NAME
+    value: 'acrtxpdevml'
+  - name: AKS_CLUSTER
+    value: 'aks-txp-dev'
+  - name: AKS_RG
+    value: 'rg-spoke-dev'
+  - name: HELM_RELEASE
+    value: 'azure-ml-app'
+  - name: NAMESPACE
+    value: 'ml-workloads'
+
+stages:
+  - stage: Build
+    displayName: 'Build & Scan'
+    jobs:
+      - job: build
+        displayName: 'Docker Build & Push'
+        steps:
+          - task: Docker@2
+            displayName: 'Build Image'
+            inputs:
+              containerRegistry: 'acr-service-connection'
+              repository: '$(ACR_NAME).azurecr.io/$(HELM_RELEASE)'
+              command: 'build'
+              Dockerfile: 'kubernetes/helm/$(HELM_RELEASE)/Dockerfile'
+              tags: |
+                $(Build.BuildId)
+                latest
+
+          - script: |
+              az acr login --name $(ACR_NAME)
+              docker push $(ACR_NAME).azurecr.io/$(HELM_RELEASE):$(Build.BuildId)
+            displayName: 'Push to ACR'
+
+          - script: |
+              trivy image --exit-code 1 --severity HIGH,CRITICAL \
+                $(ACR_NAME).azurecr.io/$(HELM_RELEASE):$(Build.BuildId)
+            displayName: 'Trivy Image Scan'
+
+  - stage: Deploy
+    displayName: 'Deploy to AKS'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: deploy
+        displayName: 'Helm Deploy'
+        environment: 'dev'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: 'AKS Credentials'
+                  inputs:
+                    azureSubscription: 'txp-service-connection'
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      az aks get-credentials -g $(AKS_RG) -n $(AKS_CLUSTER)
+
+                - script: |
+                    helm upgrade --install $(HELM_RELEASE) \
+                      kubernetes/helm/$(HELM_RELEASE) \
+                      --namespace $(NAMESPACE) \
+                      --create-namespace \
+                      --set image.repository=$(ACR_NAME).azurecr.io/$(HELM_RELEASE) \
+                      --set image.tag=$(Build.BuildId) \
+                      --wait --timeout 300s
+                  displayName: 'Helm Upgrade'

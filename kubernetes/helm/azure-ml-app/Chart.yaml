@@ -1,0 +1,6 @@
+apiVersion: v2
+name: azure-ml-app
+description: Azure ML inference application deployed on AKS
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
